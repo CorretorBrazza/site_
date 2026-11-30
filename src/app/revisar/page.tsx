@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import Link from 'next/link';
 import {
   getReviewSession,
@@ -14,7 +14,7 @@ import {
 } from '@/lib/api';
 import { useReviewAutosave } from './hooks/useReviewAutosave';
 import { MAPA_CAMPO_PATCH, montarPatch } from './reviewPatch';
-import { exigeConfirmacao } from './reviewOrigens';
+import { calcularPendencias, marcarCampoConfirmado, type Pendencias } from './reviewPendencias';
 import { consumirTokenDoFragmento } from './reviewToken';
 import { ReviewHeader } from './components/ReviewHeader';
 import { ReviewGallery } from './components/ReviewGallery';
@@ -35,79 +35,61 @@ import {
 type EstadoTela = 'carregando' | 'invalido' | 'indisponivel' | 'pronto' | 'publicado';
 
 /**
- * Resumo do que ainda depende do corretor.
+ * Painel de pendências.
  *
- * Três grupos, e a separação é o ponto: o que é obrigatório e está vazio, o que a extração
- * marcou para conferir, e o que está em conflito. A versão anterior mostrava só a contagem que o
- * backend calculou no carregamento — estática, e desatualizada assim que o corretor edita alguma
- * coisa.
+ * Não calcula nada: recebe o resultado de `calcularPendencias`, o mesmo que alimenta o cabeçalho.
+ * Existiam duas contagens independentes e elas discordavam depois de uma edição; aqui as duas
+ * vêm da mesma função, com a regra do backend.
  */
-function PendenciasConfirmacao({
-  campos,
-  respondidas,
-  totalPerguntas,
-}: {
-  campos: ReviewField[];
-  respondidas: number;
-  totalPerguntas: number;
-}) {
-  // Um campo só sai da lista de "a validar" quando o valor está confirmado E a origem permite
-  // apresentação como confirmada. Exigir os dois evita que um `A_VALIDAR` marcado como confirmado
-  // por engano no payload desapareça da fila de pendências.
-  const aValidar = campos.filter((c) => exigeConfirmacao(c.origem) && !c.confirmado);
-  const emConflito = campos.filter((c) => c.origem === 'CONFLITANTE');
-  const obrigatoriosVazios = campos.filter(
-    (c) => c.obrigatorio && c.valor === null && c.origem !== 'NAO_APLICAVEL',
-  );
-
-  const total = aValidar.length + emConflito.length + obrigatoriosVazios.length;
-  if (total === 0 && respondidas >= totalPerguntas) return null;
+function PendenciasConfirmacao({ pendencias }: { pendencias: Pendencias }) {
+  if (pendencias.total === 0) return null;
 
   return (
     <div className="bg-white border border-line rounded-3xl p-4 sm:p-5 shadow-sm space-y-2">
       <h3 className="text-xs font-extrabold text-ink">Antes de publicar</h3>
       <ul className="space-y-1.5 text-[11px] text-ink">
-        {obrigatoriosVazios.length > 0 && (
+        {pendencias.semValor.length > 0 && (
           <li className="flex items-start gap-2">
             <AlertCircle className="w-3.5 h-3.5 text-gold mt-px shrink-0" />
             <span>
-              <strong className="font-extrabold text-ink">
-                {obrigatoriosVazios.length}
-              </strong>{' '}
-              campo(s) obrigatório(s) sem valor.
+              <strong className="font-extrabold text-ink">{pendencias.semValor.length}</strong>{' '}
+              campo(s) sem valor.
             </span>
           </li>
         )}
-        {aValidar.length > 0 && (
+        {pendencias.aValidar.length > 0 && (
           <li className="flex items-start gap-2">
             <AlertCircle className="w-3.5 h-3.5 text-gold mt-px shrink-0" />
             <span>
-              <strong className="font-extrabold text-ink">{aValidar.length}</strong> campo(s) que a
+              <strong className="font-extrabold text-ink">{pendencias.aValidar.length}</strong> campo(s) que a
               extração marcou para você conferir.
             </span>
           </li>
         )}
-        {emConflito.length > 0 && (
+        {pendencias.emConflito.length > 0 && (
           <li className="flex items-start gap-2">
             <AlertCircle className="w-3.5 h-3.5 text-danger mt-px shrink-0" />
             <span>
-              <strong className="font-extrabold text-ink">{emConflito.length}</strong> campo(s) com
+              <strong className="font-extrabold text-ink">{pendencias.emConflito.length}</strong> campo(s) com
               versões divergentes entre as fontes.
             </span>
           </li>
         )}
-        {totalPerguntas > respondidas && (
+        {pendencias.perguntas.length > 0 && (
           <li className="flex items-start gap-2">
             <AlertCircle className="w-3.5 h-3.5 text-muted mt-px shrink-0" />
             <span>
               <strong className="font-extrabold text-ink">
-                {totalPerguntas - respondidas}
+                {pendencias.perguntas.length}
               </strong>{' '}
               pergunta(s) ainda sem resposta.
             </span>
           </li>
         )}
       </ul>
+      <p className="text-[11px] text-muted leading-snug">
+        Você pode publicar mesmo assim — a confirmação na hora de publicar deixa isso explícito.
+      </p>
     </div>
   );
 }
@@ -123,6 +105,15 @@ export default function RevisarPage() {
   const [erroPorCampo, setErroPorCampo] = useState<Record<string, string>>({});
   /** Perguntas com POST em voo: bloqueia duplo clique por pergunta. */
   const [perguntasEnviando, setPerguntasEnviando] = useState<Record<string, boolean>>({});
+
+  /**
+   * Uma só conta para cabeçalho, painel "Antes de publicar" e modal de publicação.
+   * Recalcula na edição e na resposta de pergunta, sem esperar recarga da sessão.
+   */
+  const pendencias = useMemo(
+    () => calcularPendencias(session?.campos_identificados ?? [], session?.perguntas_dinamicas ?? []),
+    [session?.campos_identificados, session?.perguntas_dinamicas],
+  );
 
   // Hook de Autosave
   const {
@@ -272,10 +263,22 @@ export default function RevisarPage() {
       ? dadosDoPatch?.[destino.caminho[0]]?.[destino.caminho[1]]
       : dadosDoPatch?.[destino?.caminho[0] ?? item.campo];
     const paraExibir = valorCanonico === null || valorCanonico === undefined ? '' : valorCanonico;
+    const valorParaCampo = typeof valorCanonico === 'number'
+      ? valorCanonico.toLocaleString('pt-BR')
+      : valorCanonico === null || valorCanonico === undefined
+        ? 'Não informado'
+        : String(valorCanonico);
 
     setSession({
       ...session,
       dados: { ...session.dados, [item.campo]: paraExibir },
+      // Espelho do que o backend faria na recarga: origem passa a CORRETOR e o campo sai da
+      // fila de pendências agora, não só depois de F5.
+      campos_identificados: marcarCampoConfirmado(
+        session.campos_identificados,
+        item.campo,
+        valorParaCampo,
+      ),
     });
 
     // O patch já vem no formato aceito: o autosave não sabe nada sobre nomes de campo.
@@ -523,7 +526,9 @@ export default function RevisarPage() {
               Anúncio Publicado com Sucesso!
             </h1>
             <p className="text-xs text-ink leading-relaxed max-w-sm mx-auto">
-              Seu imóvel já está ativo no portal e o Media Kit completo foi gerado. 1 crédito foi debitado.
+              Seu imóvel já está ativo no portal. A prévia do Media Kit está pronta; a versão
+              completa está sendo gerada e ficará disponível no painel em instantes. 1 crédito foi
+              debitado.
             </p>
           </div>
 
@@ -599,7 +604,7 @@ export default function RevisarPage() {
           referencia={session.referencia}
           status={session.status}
           completude={session.completude}
-          camposPendentes={session.campos_pendentes}
+          camposPendentes={pendencias.itens}
           saveState={saveState}
           lastSavedAt={lastSavedAt}
           errorMessage={autosaveError}
@@ -628,16 +633,8 @@ export default function RevisarPage() {
           erroPorCampo={erroPorCampo}
         />
 
-        {/* Aviso de pendências reais. A lista de origem vinha pronta do backend e nunca era
-            recalculada: responder uma pergunta marcava "respondida" na tela, mas o contador de
-            pendências continuava mostrando o mesmo número, e o corretor não tinha como saber que
-            já tinha resolvido. `ehConfirmada` e `exigeConfirmacao` são o mesmo julgamento que o
-            selo de procedência usa, então a lista e o badge nunca discordam. */}
-        <PendenciasConfirmacao
-          campos={session.campos_identificados}
-          respondidas={session.perguntas_dinamicas.filter((q) => q.respondida).length}
-          totalPerguntas={session.perguntas_dinamicas.length}
-        />
+        {/* Mesma conta do cabeçalho: edição e resposta de pergunta atualizam os dois juntos. */}
+        <PendenciasConfirmacao pendencias={pendencias} />
 
         {/* 5. PRÉVIA VIVA DO MEDIA KIT */}
         <ReviewPreview
@@ -650,6 +647,7 @@ export default function RevisarPage() {
         <ReviewPublishButton
           tokenRef={tokenRef}
           referencia={session.referencia}
+          pendencias={pendencias}
           onSuccess={handlePublishSuccess}
         />
       </main>

@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import type { ReviewPhoto } from '@/lib/api';
 import { Image as ImageIcon, Sparkles, Check, Crown, X } from 'lucide-react';
 
 interface ReviewGalleryProps {
-  fotos: Array<string | { url: string }>;
+  /** Contrato real do backend; string é aceita só para fotos legadas. */
+  fotos: Array<ReviewPhoto | string>;
   capaIndex: number;
   capaSugeridaIa: number | null;
   onSelectCover: (index: number) => void;
@@ -36,7 +38,7 @@ export function ReviewGallery({
     return () => window.removeEventListener('keydown', aoTeclar);
   }, [selectedPhotoModal]);
 
-  // Normaliza: aceita string ou objeto {url}
+  // Normaliza: o backend manda ReviewPhoto[]; string só aparece em dado legado.
   const urls: string[] = (fotos || [])
     .map((f) => (typeof f === 'string' ? f : f?.url))
     .filter((u): u is string => typeof u === 'string' && u.length > 0);

@@ -3,11 +3,14 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { PublishResult, publishReview } from '@/lib/api';
+import type { Pendencias } from '../reviewPendencias';
 import { Send, AlertTriangle, Loader2, CheckCircle2, CreditCard } from 'lucide-react';
 
 interface ReviewPublishButtonProps {
   tokenRef: React.MutableRefObject<string>;
   referencia: string;
+  /** Pendências vivas, calculadas pela mesma função do cabeçalho e do painel. */
+  pendencias: Pendencias;
   onSuccess: (result: PublishResult) => void;
   disabled?: boolean;
 }
@@ -15,6 +18,7 @@ interface ReviewPublishButtonProps {
 export function ReviewPublishButton({
   tokenRef,
   referencia,
+  pendencias,
   onSuccess,
   disabled = false,
 }: ReviewPublishButtonProps) {
@@ -22,6 +26,13 @@ export function ReviewPublishButton({
   const [isPublishing, setIsPublishing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  /**
+   * A confirmação vale para a lista exibida, não para um clique solto. Se as pendências mudarem
+   * (autosave, resposta de pergunta, recarga), a assinatura muda e o corretor precisa reler.
+   */
+  const [ackAssinatura, setAckAssinatura] = useState<string | null>(null);
+  const assinaturaPendencias = pendencias.itens.join('\n');
+  const ackAtual = ackAssinatura === assinaturaPendencias;
 
   // Chave de idempotência única por tentativa para prevenir cobrança duplicada
   const [idempotencyKey] = useState(() => `pub_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`);
@@ -29,8 +40,13 @@ export function ReviewPublishButton({
   const handleOpenConfirm = () => {
     setErrorMessage(null);
     setErrorCode(null);
+    setAckAssinatura(null);
     setShowModal(true);
   };
+
+  // O backend permite publicar com pendências e registra o aviso. A tela não finge que há
+  // bloqueio: ela exige que o corretor leia a lista e confirme antes de debitar o crédito.
+  const podePublicar = pendencias.total === 0 || ackAtual;
 
   const handleConfirmPublish = async () => {
     const token = tokenRef.current;
@@ -66,6 +82,11 @@ export function ReviewPublishButton({
           <Send className="w-5 h-5 text-success" />
           <span>Aprovar e publicar anúncio</span>
         </button>
+        {pendencias.total > 0 && (
+          <p className="text-center text-[11px] text-gold font-bold pt-1">
+            {pendencias.total} {pendencias.total === 1 ? 'pendência' : 'pendências'} — você confirmará na publicação
+          </p>
+        )}
       </div>
 
       {/* Modal de Confirmação */}
@@ -84,6 +105,40 @@ export function ReviewPublishButton({
                 Você está prestes a publicar este anúncio (<strong className="text-brand-900 font-bold">{referencia}</strong>). Será utilizado <strong>1 crédito</strong> do seu saldo.
               </p>
             </div>
+
+            {pendencias.total > 0 && (
+              <div className="p-4 bg-gold/10 border border-gold/40 rounded-2xl text-left space-y-2">
+                <p className="text-xs font-extrabold text-gold flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-px" />
+                  {pendencias.total} {pendencias.total === 1 ? 'pendência' : 'pendências'} ainda sem resolver
+                </p>
+                <ul className="text-[11px] text-ink list-disc pl-5 space-y-1 max-h-28 overflow-auto">
+                  {pendencias.itens.slice(0, 8).map((item, idx) => (
+                    <li key={`${item}-${idx}`}>{item}</li>
+                  ))}
+                  {pendencias.itens.length > 8 && (
+                    <li>e mais {pendencias.itens.length - 8} item(s)</li>
+                  )}
+                </ul>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAckAssinatura((atual) => (atual === assinaturaPendencias ? null : assinaturaPendencias))
+                  }
+                  aria-pressed={ackAtual}
+                  className={`w-full min-h-[40px] py-2 px-3 rounded-xl text-[11px] font-extrabold border transition-colors ${
+                    ackAtual
+                      ? 'bg-gold text-white border-gold'
+                      : 'bg-white text-gold border-gold/50 hover:bg-gold/5'
+                  }`}
+                >
+                  {ackAtual ? '✓ Li e confirmo que quero publicar assim' : 'Li e desejo publicar mesmo assim'}
+                </button>
+                <p className="text-[10px] text-muted leading-snug">
+                  Os campos pendentes ficarão como estão. O crédito só será debitado depois desta confirmação.
+                </p>
+              </div>
+            )}
 
             {/* Mensagem de Erro / Saldo */}
             {errorMessage && (
@@ -120,7 +175,7 @@ export function ReviewPublishButton({
 
               <button
                 type="button"
-                disabled={isPublishing}
+                disabled={isPublishing || !podePublicar}
                 onClick={handleConfirmPublish}
                 className="flex-1 min-h-[48px] py-3 px-4 bg-success hover:bg-success text-white rounded-xl text-xs font-extrabold uppercase tracking-wider shadow-md flex items-center justify-center gap-2 transition-all active:scale-98 disabled:opacity-50"
               >
@@ -130,7 +185,7 @@ export function ReviewPublishButton({
                     <span>Publicando...</span>
                   </>
                 ) : (
-                  <span>Aprovar e publicar</span>
+                  <span>{pendencias.total > 0 ? 'Publicar com pendências' : 'Aprovar e publicar'}</span>
                 )}
               </button>
             </div>

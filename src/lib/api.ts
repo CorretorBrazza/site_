@@ -631,6 +631,14 @@ export interface ReviewPreviewData {
   tags: string[];
 }
 
+/** Contrato de `buildFotos()` no backend: objeto com id, ordem e flag de capa. */
+export interface ReviewPhoto {
+  id: string | null;
+  url: string;
+  ordem: number;
+  eh_capa: boolean;
+}
+
 export interface ReviewSessionData {
   ad_id: string;
   referencia: string;
@@ -639,7 +647,7 @@ export interface ReviewSessionData {
   review_gate: string | null;
   expires_at: string;
   valor: number | null;
-  fotos: string[];
+  fotos: ReviewPhoto[];
   capa_index: number;
   capa_sugerida_ia: number | null;
   dados: Record<string, any>;

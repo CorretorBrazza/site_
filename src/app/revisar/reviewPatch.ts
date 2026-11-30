@@ -65,20 +65,14 @@ const MAX_NUMERO = 1e12;
 const CARACTERISTICAS = 'caracteristicas';
 
 /**
- * A armadilha que quase entrou na produção junto com esta correção.
+ * `vagas_cobertas` hoje é `textoCurtoOpcional` no backend (`review.validation.ts`): o esquema não
+ * mais exige a chave em todo objeto `caracteristicas`. Este adaptador continua semeando o valor
+ * por outro motivo — preservar a descrição de cobertura vigente quando o corretor edita só
+ * `quartos`, por exemplo. Sem o seed, o patch poderia apagar um dado que ninguém estava editando.
  *
- * Em `caracteristicasSchema`, todas as chaves são `.optional()` — exceto `vagas_cobertas`, que é
- * `textoCurtoObrigatorio` puro: nem `.optional()` nem `.nullable()`. Consequência: **qualquer**
- * objeto `caracteristicas` enviado precisa conter `vagas_cobertas` como string não vazia de até 300
- * caracteres. Um patch de `{ caracteristicas: { quartos: 3 } }` — que parece o exemplo mais
- * inocente do mundo — é recusado com `caracteristicas.vagas_cobertas: Required`.
- *
- * O esquema documenta o porquê: "vagas" é contável e "vagas cobertas" é extenso, e normalizar os
- * dois para o mesmo tipo quebraria os anúncios em produção. Ou seja, a exigência é deliberada.
- *
- * Por isso todo `caracteristicas` produzido aqui nasce com `vagas_cobertas` preenchido. O valor
- * padrão é `'Não informado'`, que é texto não vazio e portanto válido, e o chamador pode passar o
- * valor vigente em `contexto.valoresAtuais` para preservá-lo em vez de sobrescrever.
+ * O padrão é `'Não informado'` e o chamador pode passar o valor vigente em
+ * `contexto.valoresAtuais` para mantê-lo. Os testes seguem exigindo o seed, agora como regra de
+ * não-destruição, não como workaround de um `Required` que não existe mais.
  */
 const VAGAS_COBERTAS_EXIGIDA = 'Não informado';
 

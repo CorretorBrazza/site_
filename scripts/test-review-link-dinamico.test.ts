@@ -50,6 +50,12 @@ import {
   extrairVersaoDoConflito,
   type ResultadoSalvar,
 } from '../src/app/revisar/reviewVersion.ts';
+import {
+  calcularPendencias,
+  marcarCampoConfirmado,
+  valorEhInformado,
+} from '../src/app/revisar/reviewPendencias.ts';
+import type { DynamicQuestion, ReviewField } from '../src/lib/api.ts';
 
 /**
  * Falha com a mensagem que o adaptador já escreveu.
@@ -915,4 +921,157 @@ test('caso 6: o seletor de origem não tem mais `default` para "Declarado"', () 
     '"Declarado" está escrito à mão no componente em vez de vir de `desenharOrigem`',
   );
   assert.match(fonte, /desenharOrigem\(/, 'o componente deixou de usar o registro de origens');
+});
+
+/* ================================================================== */
+/* Caso 7 — pendências vivas: uma conta só, igual à do backend          */
+/* ================================================================== */
+
+function campoDeTeste(
+  campo: string,
+  valor: unknown,
+  origem: ReviewField['origem'] = 'DECLARADO',
+): ReviewField {
+  return {
+    campo,
+    rotulo: `Rótulo ${campo}`,
+    valor: valorEhInformado(valor) ? valor : 'Não informado',
+    origem,
+    confianca: 1,
+    confirmado: valorEhInformado(valor),
+    editavel: true,
+  };
+}
+
+function perguntaDeTeste(id: string, obrigatoria: boolean, respondida: boolean): DynamicQuestion {
+  return {
+    id,
+    campo: id,
+    tipo: 'texto',
+    pergunta: `Pergunta ${id}`,
+    obrigatoria,
+    respondida,
+  };
+}
+
+test('caso 7: pendências reproduzem `buildCamposPendentes` do backend', () => {
+  const pendencias = calcularPendencias(
+    [
+      campoDeTeste('titulo', 'Apartamento', 'DECLARADO'),
+      campoDeTeste('valorCondominio', 'Não informado', 'NAO_INFORMADO'),
+      campoDeTeste('areaUtil', '359 m²', 'A_VALIDAR'),
+      campoDeTeste('vagas', '8 vagas', 'CONFLITANTE'),
+      campoDeTeste('descricao', 'Texto', 'CORRETOR'),
+    ],
+    [
+      perguntaDeTeste('q1', true, false),
+      perguntaDeTeste('q2', false, false),
+      perguntaDeTeste('q3', true, true),
+    ],
+  );
+
+  assert.deepEqual(pendencias.itens, [
+    'Rótulo valorCondominio',
+    'Rótulo areaUtil',
+    'Rótulo vagas',
+    'Pergunta q1',
+  ]);
+  assert.equal(pendencias.total, 4);
+  assert.deepEqual(pendencias.semValor.map((c) => c.campo), ['valorCondominio']);
+  assert.deepEqual(pendencias.aValidar.map((c) => c.campo), ['areaUtil']);
+  assert.deepEqual(pendencias.emConflito.map((c) => c.campo), ['vagas']);
+  assert.deepEqual(pendencias.perguntas.map((q) => q.id), ['q1']);
+});
+
+test('caso 7: campo `A_VALIDAR` sem valor entra uma única vez', () => {
+  const pendencias = calcularPendencias([campoDeTeste('iptuMensal', null, 'A_VALIDAR')], []);
+  assert.equal(pendencias.total, 1);
+  assert.deepEqual(pendencias.itens, ['Rótulo iptuMensal']);
+});
+
+test('caso 7: `valorEhInformado` usa a mesma regra literal do backend', () => {
+  assert.equal(valorEhInformado('Não informado'), false);
+  assert.equal(valorEhInformado(''), false);
+  assert.equal(valorEhInformado(null), false);
+  assert.equal(valorEhInformado(undefined), false);
+  // O backend compara a string literal: não normaliza caixa nem trata "-" como vazio.
+  assert.equal(valorEhInformado('não informado'), true);
+  assert.equal(valorEhInformado('-'), true);
+  assert.equal(valorEhInformado(0), true);
+});
+
+test('caso 7: salvar um campo `A_VALIDAR` limpa a pendência na hora', () => {
+  const antes = [campoDeTeste('areaUtil', 'Não informado', 'A_VALIDAR')];
+  assert.equal(calcularPendencias(antes, []).total, 1);
+
+  const campos = marcarCampoConfirmado(antes, 'areaUtil', '359');
+  assert.equal(calcularPendencias(campos, []).total, 0);
+  assert.equal(campos[0].origem, 'CORRETOR');
+  assert.equal(campos[0].confianca, 1);
+  assert.equal(campos[0].confirmado, true);
+  assert.equal(campos[0].valor, '359');
+
+  const apagado = marcarCampoConfirmado(campos, 'areaUtil', null);
+  assert.equal(apagado[0].valor, 'Não informado');
+  assert.equal(apagado[0].confirmado, false);
+  assert.equal(calcularPendencias(apagado, []).total, 1);
+});
+
+test('caso 7: `marcarCampoConfirmado` não altera os outros campos', () => {
+  const campos = [
+    campoDeTeste('areaUtil', 'Não informado', 'A_VALIDAR'),
+    campoDeTeste('titulo', 'Apartamento', 'DECLARADO'),
+  ];
+  const resultado = marcarCampoConfirmado(campos, 'areaUtil', '359');
+  assert.notEqual(resultado, campos);
+  assert.deepEqual(resultado[1], campos[1]);
+});
+
+test('caso 7: a página usa uma única conta de pendências', () => {
+  const fonte = readFileSync(fileURLToPath(new URL('../src/app/revisar/page.tsx', import.meta.url)), 'utf8');
+
+  assert.match(fonte, /const pendencias = useMemo\(/, 'a conta não é reativa à edição');
+  assert.match(fonte, /calcularPendencias\(session\?\.campos_identificados/);
+  assert.match(fonte, /marcarCampoConfirmado\(/, 'salvar não espelha a confirmação no estado local');
+  assert.match(fonte, /camposPendentes=\{pendencias\.itens\}/, 'o cabeçalho ainda usa a conta velha');
+  assert.match(fonte, /<PendenciasConfirmacao pendencias=\{pendencias\} \/>/);
+  assert.match(fonte, /pendencias=\{pendencias\}/, 'o modal não recebe a conta viva');
+  assert.equal(
+    /camposPendentes=\{session\.campos_pendentes\}/.test(fonte),
+    false,
+    'a lista estática do backend voltou a alimentar o cabeçalho',
+  );
+});
+
+test('caso 7: publicar com pendências exige confirmação explícita', () => {
+  const fonte = readFileSync(
+    fileURLToPath(new URL('../src/app/revisar/components/ReviewPublishButton.tsx', import.meta.url)),
+    'utf8',
+  );
+
+  assert.match(fonte, /const podePublicar = pendencias\.total === 0 \|\| ackAtual/);
+  assert.match(fonte, /assinaturaPendencias = pendencias\.itens\.join/, 'a confirmação não está ligada à lista exibida');
+  assert.match(fonte, /disabled=\{isPublishing \|\| !podePublicar\}/);
+  assert.match(fonte, /Li e desejo publicar mesmo assim/);
+  assert.match(fonte, /aria-pressed=\{ackAtual\}/);
+  assert.match(fonte, /pendencias\.itens\.slice\(0, 8\)/);
+  assert.match(fonte, /'Publicar com pendências'/);
+});
+
+test('caso 7: a tela de sucesso não afirma que o Media Kit completo foi gerado', () => {
+  const fonte = readFileSync(fileURLToPath(new URL('../src/app/revisar/page.tsx', import.meta.url)), 'utf8');
+  assert.equal(/Media Kit completo foi gerado/.test(fonte), false);
+  assert.match(fonte, /está sendo gerada/, 'a geração assíncrona precisa ser anunciada como tal');
+});
+
+test('caso 7: a galeria usa o contrato real de fotos do backend', () => {
+  const api = readFileSync(fileURLToPath(new URL('../src/lib/api.ts', import.meta.url)), 'utf8');
+  const galeria = readFileSync(
+    fileURLToPath(new URL('../src/app/revisar/components/ReviewGallery.tsx', import.meta.url)),
+    'utf8',
+  );
+
+  assert.match(api, /export interface ReviewPhoto \{/);
+  assert.match(api, /fotos: ReviewPhoto\[\];/);
+  assert.match(galeria, /Array<ReviewPhoto \| string>/);
 });
