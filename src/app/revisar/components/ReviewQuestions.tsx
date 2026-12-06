@@ -35,8 +35,21 @@ export function ReviewQuestions({
     return null;
   }
 
-  const pendentes = perguntas.filter((p) => !p.respondida);
-  const respondidasCount = perguntas.length - pendentes.length;
+  const todasPendentes = perguntas.filter((p) => !p.respondida);
+  const perguntasVistas = new Set<string>();
+  const pendentes = todasPendentes.filter((p) => {
+    const chave = String(p.pergunta || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^\w\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!chave || perguntasVistas.has(chave)) return false;
+    perguntasVistas.add(chave);
+    return true;
+  });
+  const respondidasCount = perguntas.length - todasPendentes.length;
 
   const handleBotoesClick = (q: DynamicQuestion, opcao: string) => {
     onAnswerQuestion(q.id, opcao);
