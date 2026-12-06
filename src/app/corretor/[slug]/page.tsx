@@ -83,14 +83,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       url: urlPagina,
       siteName: 'Imóveis Taboão',
       locale: 'pt_BR',
-      images: corretor.foto_perfil_url ? [corretor.foto_perfil_url] : [],
+      images: ['https://imoveistaboao.com.br/icon-512.png'],
       type: 'profile',
     },
     twitter: {
       card: 'summary_large_image',
       title: titulo,
       description: descricao,
-      images: corretor.foto_perfil_url ? [corretor.foto_perfil_url] : [],
+      images: ['https://imoveistaboao.com.br/icon-512.png'],
     },
   };
 }
