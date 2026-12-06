@@ -14,15 +14,18 @@ interface ReviewQuestionsProps {
    * para a mesma pergunta sem travar as outras.
    */
   disabled?: boolean | Record<string, boolean>;
+  errorMessage?: string | null;
 }
 
 export function ReviewQuestions({
   perguntas,
   onAnswerQuestion,
   disabled = false,
+  errorMessage = null,
 }: ReviewQuestionsProps) {
   const [selectedInputs, setSelectedInputs] = useState<Record<string, any>>({});
   const [multiSelected, setMultiSelected] = useState<Record<string, string[]>>({});
+  const [inputErrors, setInputErrors] = useState<Record<string, string>>({});
 
   const bloqueada = (questionId: string): boolean => (
     typeof disabled === 'boolean' ? disabled : Boolean(disabled?.[questionId])
@@ -55,13 +58,23 @@ export function ReviewQuestions({
 
   const handleInputChange = (qId: string, value: any) => {
     setSelectedInputs({ ...selectedInputs, [qId]: value });
+    if (inputErrors[qId]) {
+      setInputErrors((prev) => ({ ...prev, [qId]: '' }));
+    }
   };
 
   const handleInputSubmit = (qId: string) => {
     const val = selectedInputs[qId];
-    if (val !== undefined && val !== '') {
-      onAnswerQuestion(qId, val);
+    const texto = val === undefined || val === null ? '' : String(val).trim();
+    if (!texto) {
+      setInputErrors((prev) => ({
+        ...prev,
+        [qId]: 'Digite uma resposta ou toque em "Não informado".',
+      }));
+      return;
     }
+    setInputErrors((prev) => ({ ...prev, [qId]: '' }));
+    onAnswerQuestion(qId, typeof val === 'string' ? texto : val);
   };
 
   return (
@@ -75,6 +88,13 @@ export function ReviewQuestions({
           {respondidasCount} de {perguntas.length} respondidas
         </span>
       </div>
+
+      {errorMessage && (
+        <div className="bg-danger/10 border border-danger/30 text-danger text-xs font-bold rounded-xl px-3.5 py-2.5 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
 
       {pendentes.length === 0 ? (
         <div className="bg-success/10 border border-success/30 rounded-2xl p-4 text-center space-y-1">
@@ -181,43 +201,58 @@ export function ReviewQuestions({
                 </div>
               )}
 
-              {/* TIPO: NÚMERO / MOEDA / TEXTO */}
-              {(q.tipo === 'numero' || q.tipo === 'moeda' || q.tipo === 'texto') && (
-                <div className="mt-3 flex flex-col sm:flex-row gap-2">
-                  <input
-                    type={q.tipo === 'numero' ? 'number' : 'text'}
-                    placeholder={
-                      q.tipo === 'moeda'
-                        ? 'Ex: R$ 350.000 ou 2.500'
-                        : q.tipo === 'numero'
-                        ? 'Ex: 65'
-                        : 'Digite a resposta...'
-                    }
-                    value={selectedInputs[q.id] ?? ''}
-                    onChange={(e) => handleInputChange(q.id, e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleInputSubmit(q.id);
-                    }}
-                    className="flex-1 text-xs font-bold text-brand-900 border border-line rounded-xl px-3.5 py-2.5 bg-white focus:outline-none focus:ring-2 focus:ring-brand-700/30"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={bloqueada(q.id)}
-                      onClick={() => onAnswerQuestion(q.id, 'Não informado')}
-                      className="text-xs text-muted font-bold px-3 py-2.5 rounded-xl hover:bg-paper"
-                    >
-                      Não informado
-                    </button>
-                    <button
-                      type="button"
-                      disabled={bloqueada(q.id)}
-                      onClick={() => handleInputSubmit(q.id)}
-                      className="bg-brand-900 text-white text-xs font-bold px-5 py-2.5 min-h-[44px] rounded-xl shadow hover:bg-brand-800 active:scale-98"
-                    >
-                      Salvar
-                    </button>
+              {/* TIPO: NÚMERO / MOEDA / TEXTO / FALLBACK (evita card sem ação se tipo/opções vierem inesperados) */}
+              {(q.tipo === 'numero' ||
+                q.tipo === 'moeda' ||
+                q.tipo === 'texto' ||
+                ((q.tipo !== 'botoes' && q.tipo !== 'selecao_multipla') || !q.opcoes?.length)) && (
+                <div className="mt-3 space-y-1.5">
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type={q.tipo === 'numero' ? 'number' : 'text'}
+                      inputMode={
+                        q.tipo === 'numero'
+                          ? 'numeric'
+                          : q.tipo === 'moeda'
+                          ? 'decimal'
+                          : 'text'
+                      }
+                      placeholder={
+                        q.tipo === 'moeda'
+                          ? 'Ex: R$ 350.000 ou 2.500'
+                          : q.tipo === 'numero'
+                          ? 'Ex: 65'
+                          : 'Digite a resposta...'
+                      }
+                      value={selectedInputs[q.id] ?? ''}
+                      onChange={(e) => handleInputChange(q.id, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleInputSubmit(q.id);
+                      }}
+                      className="flex-1 text-xs font-bold text-brand-900 border border-line rounded-xl px-3.5 py-2.5 bg-white focus:outline-none focus:ring-2 focus:ring-brand-700/30"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={bloqueada(q.id)}
+                        onClick={() => onAnswerQuestion(q.id, 'Não informado')}
+                        className="text-xs text-muted font-bold px-3 py-2.5 rounded-xl hover:bg-paper"
+                      >
+                        Não informado
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bloqueada(q.id)}
+                        onClick={() => handleInputSubmit(q.id)}
+                        className="bg-brand-900 text-white text-xs font-bold px-5 py-2.5 min-h-[44px] rounded-xl shadow hover:bg-brand-800 active:scale-98"
+                      >
+                        Salvar
+                      </button>
+                    </div>
                   </div>
+                  {inputErrors[q.id] && (
+                    <p className="text-[11px] font-bold text-danger">{inputErrors[q.id]}</p>
+                  )}
                 </div>
               )}
             </div>

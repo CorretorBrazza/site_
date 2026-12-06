@@ -105,6 +105,7 @@ export default function RevisarPage() {
   const [erroPorCampo, setErroPorCampo] = useState<Record<string, string>>({});
   /** Perguntas com POST em voo: bloqueia duplo clique por pergunta. */
   const [perguntasEnviando, setPerguntasEnviando] = useState<Record<string, boolean>>({});
+  const [perguntaErro, setPerguntaErro] = useState<string | null>(null);
 
   /**
    * Uma só conta para cabeçalho, painel "Antes de publicar" e modal de publicação.
@@ -321,6 +322,7 @@ export default function RevisarPage() {
     if (perguntasEnviando[questionId]) return;
 
     setPerguntasEnviando((prev) => ({ ...prev, [questionId]: true }));
+    setPerguntaErro(null);
 
     // Updater funcional: `session` é o snapshot do render. Duas respostas em
     // sequência (Q1 e Q2) partiam do mesmo snapshot e a segunda apagava a
@@ -361,14 +363,31 @@ export default function RevisarPage() {
               }
             : null,
         );
+        setPerguntaErro(respostaRes.error || 'Não foi possível salvar a resposta. Tente novamente.');
         return;
       }
+
+      // Libera o botão da pergunta assim que a resposta foi gravada, sem travar
+      // esperando a regeneração da prévia em redes móveis lentas.
+      setPerguntasEnviando((prev) => ({ ...prev, [questionId]: false }));
 
       // Recarregar prévia silenciosamente após responder pergunta
       const previewRes = await generateReviewPreview(token);
       if (previewRes.success && previewRes.preview) {
         setSession((prev) => (prev ? { ...prev, preview: previewRes.preview! } : null));
       }
+    } catch {
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              perguntas_dinamicas: prev.perguntas_dinamicas.map((q) =>
+                q.id === questionId ? { ...q, respondida: false, resposta_atual: respostaAnterior } : q,
+              ),
+            }
+          : null,
+      );
+      setPerguntaErro('Falha de conexão ao salvar a resposta. Tente novamente.');
     } finally {
       setPerguntasEnviando((prev) => ({ ...prev, [questionId]: false }));
     }
@@ -623,6 +642,7 @@ export default function RevisarPage() {
           perguntas={session.perguntas_dinamicas}
           onAnswerQuestion={handleAnswerQuestion}
           disabled={perguntasEnviando}
+          errorMessage={perguntaErro}
         />
 
         {/* 4. DADOS IDENTIFICADOS E EDITOR COMPLETO */}
