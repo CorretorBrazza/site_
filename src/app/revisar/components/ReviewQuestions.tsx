@@ -36,17 +36,36 @@ export function ReviewQuestions({
   }
 
   const todasPendentes = perguntas.filter((p) => !p.respondida);
-  const perguntasVistas = new Set<string>();
+
+  /**
+   * Dedup robusto de perguntas. O backend pode devolver a mesma pergunta com
+   * textos ligeiramente diferentes (acentuação, parênteses, espaços) ou com o
+   * mesmo `id` vindo de fontes distintas (perguntas visuais + perguntas de
+   * tipo/transação). Dedupamos primeiro pelo `id` (único por pergunta gerada),
+   * depois pelo `campo` (identificador estável do dado), e por último pelo texto
+   * normalizado — para cobrir qualquer caso que escape aos dois primeiros.
+   */
+  const idsVistos = new Set<string>();
+  const camposVistos = new Set<string>();
+  const textosVistos = new Set<string>();
   const pendentes = todasPendentes.filter((p) => {
-    const chave = String(p.pergunta || '')
+    const id = String(p.id || '');
+    const campo = String(p.campo || '');
+    const chaveTexto = String(p.pergunta || '')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
       .replace(/[^\w\s]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!chave || perguntasVistas.has(chave)) return false;
-    perguntasVistas.add(chave);
+
+    if (id && idsVistos.has(id)) return false;
+    if (campo && camposVistos.has(campo)) return false;
+    if (chaveTexto && textosVistos.has(chaveTexto)) return false;
+
+    if (id) idsVistos.add(id);
+    if (campo) camposVistos.add(campo);
+    if (chaveTexto) textosVistos.add(chaveTexto);
     return true;
   });
   const respondidasCount = perguntas.length - todasPendentes.length;

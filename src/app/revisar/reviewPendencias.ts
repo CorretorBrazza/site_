@@ -68,7 +68,18 @@ export function calcularPendencias(
     if (sem || conferir || conflito) adicionar(campo);
   }
 
-  const perguntasPendentes = perguntas.filter((q) => q.obrigatoria && !q.respondida);
+  // Dedup por `id`: o backend pode devolver a mesma pergunta mais de uma vez
+  // (ex.: pistas visuais + pergunta de tipo/transação com o mesmo campo). Sem
+  // isto a contagem de pendências fica inflada e o cabeçalho/modal mostram
+  // pendências duplicadas.
+  const idsVistos = new Set<string>();
+  const perguntasPendentes = perguntas.filter((q) => {
+    if (q.respondida || !q.obrigatoria) return false;
+    const id = String(q.id || '');
+    if (!id || idsVistos.has(id)) return false;
+    idsVistos.add(id);
+    return true;
+  });
 
   return {
     itens: [
