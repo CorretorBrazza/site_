@@ -11,7 +11,7 @@
  * Assim um segundo usuário em dispositivo compartilhado não recebe os dados do
  * primeiro, e um logout não deixa dados presos no Cache Storage.
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `it-shell-${VERSION}`;
 const STATIC_CACHE = `it-static-${VERSION}`;
 const OFFLINE_URL = '/offline/';
