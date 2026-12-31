@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
 const GTM_ID = 'GTM-M3S6MFXN';
-const GA_ID = 'G-PYS517T5RR';
+const GA_ID = 'G-2GS26XS9DP';
 const ADSENSE_CLIENT = 'ca-pub-2483076017143821';
 
 function loadAnalytics() {
@@ -28,8 +28,8 @@ function loadAnalytics() {
   gaScript.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`;
   document.head.appendChild(gaScript);
 
-  window.gtag = window.gtag || function gtag(...args: unknown[]) {
-    window.dataLayer?.push(args);
+  window.gtag = window.gtag || function gtag() {
+    window.dataLayer?.push(arguments);
   };
   window.gtag('js', new Date());
   window.gtag('config', GA_ID, { anonymize_ip: true });
