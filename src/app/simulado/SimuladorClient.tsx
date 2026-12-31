@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { escapeHtml } from '@/lib/html';
+import { trackEvent } from '@/lib/analytics';
 
 const TABELA_MCMV_2026 = [
     { renda: 1500, financiamento: 86551.61, parcela: 449.99, subsidio_com: 55000.00, subsidio_sem: 16500.00 },
@@ -244,9 +245,7 @@ export default function SimuladorClient() {
     }, [isChatActive, step]);
 
     const iniciarSimulacao = () => {
-        if (typeof window !== 'undefined' && (window as any).dataLayer) {
-            (window as any).dataLayer.push({ 'event': 'iniciou_simulacao' });
-        }
+        trackEvent('iniciou_simulacao');
         setIsChatActive(true);
         setStep(1);
     };
@@ -362,13 +361,10 @@ export default function SimuladorClient() {
                 return;
             }
 
-            if (typeof window !== 'undefined' && (window as any).dataLayer) {
-                (window as any).dataLayer.push({
-                    'event': 'lead_consentido',
-                    'lead_type': 'simulacao_financiamento',
-                    'has_consent': true
-                });
-            }
+            trackEvent('lead_consentido', {
+                lead_type: 'simulacao_financiamento',
+                has_consent: true,
+            });
 
             setIsTyping(true);
             setTimeout(() => {
@@ -387,9 +383,7 @@ export default function SimuladorClient() {
                 setInputType('actions');
             }, 1200);
         } else {
-            if (typeof window !== 'undefined' && (window as any).dataLayer) {
-                (window as any).dataLayer.push({ 'event': 'simulacao_anonima', 'dados': { renda: variables.renda } });
-            }
+            trackEvent('simulacao_anonima', { renda: variables.renda });
 
             setIsTyping(true);
             setTimeout(() => {
