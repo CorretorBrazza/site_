@@ -28,8 +28,11 @@ function loadAnalytics() {
   gaScript.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`;
   document.head.appendChild(gaScript);
 
-  window.gtag = window.gtag || function gtag(...args: unknown[]) {
-    window.dataLayer?.push(args);
+  window.gtag = window.gtag || function gtag() {
+    // O gtag.js exige o objeto `arguments` nativo; rest params (...args) geram um Array
+    // comum e fazem `js`/`config`/`event` serem ignorados silenciosamente pelo GA4.
+    // eslint-disable-next-line prefer-rest-params
+    window.dataLayer?.push(arguments);
   };
   window.gtag('js', new Date());
   window.gtag('config', GA_ID, { anonymize_ip: true });
