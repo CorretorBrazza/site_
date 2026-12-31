@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
 const GTM_ID = 'GTM-M3S6MFXN';
-const GA_ID = 'G-PYS517T5RR';
+const GA_ID = 'G-2GS26XS9DP';
 const ADSENSE_CLIENT = 'ca-pub-2483076017143821';
 
 function loadAnalytics() {
